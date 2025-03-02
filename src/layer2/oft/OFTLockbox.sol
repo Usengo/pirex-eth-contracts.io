@@ -18,7 +18,7 @@ import {SafeERC20, IERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeE
  * @author dinero.xyz
  */
 contract OFTLockbox is OFTAdapterUpgradeable {
-    using OFTComposeMsgCodec for bytes;
+    using OFTComposeMsgCodec for *;
     using SafeERC20 for IERC20;
 
     uint32 private immutable MAINNET_EID;
@@ -145,7 +145,8 @@ contract OFTLockbox is OFTAdapterUpgradeable {
             lstAmount = ILiquidStakingToken(lst).deposit{value: amountOut}(
                 Constants.ETH_ADDRESS,
                 amountOut,
-                amountOut
+                amountOut,
+                false
             );
         }
 
@@ -154,12 +155,18 @@ contract OFTLockbox is OFTAdapterUpgradeable {
         uint256 wlstAmount = IWrappedLiquidStakedToken(address(innerToken))
             .wrap(lstAmount);
 
-        if (endpoint.eid() == dstEid) {
+        // OFT removes dust (< 10**12) from the wlstAmount
+        uint256 oftAmount = _toSD(wlstAmount);
+
+        if (endpoint.eid() == dstEid || oftAmount == 0) {
             innerToken.safeTransfer(receiver, wlstAmount);
         } else {
             _lzSend(
                 dstEid,
-                abi.encodePacked(receiver, _toSD(wlstAmount)),
+                abi.encodePacked(
+                    receiver.addressToBytes32(),
+                    oftAmount
+                ),
                 _getOAppOptionsType3Storage().enforcedOptions[dstEid][SEND],
                 MessagingFee(msg.value, 0),
                 receiver

@@ -91,4 +91,9 @@ library Errors {
      * @dev Multichain eposits can't be wrapped
      */
     error MultichainDepositsCannotBeWrapped();
+
+    /**
+     * @dev OFT lockbox not set for multichain deposit
+     */
+    error OFTLockboxNotSet();
 }

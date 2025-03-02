@@ -170,10 +170,15 @@ contract LiquidStakingTokenLockboxCompose is
 
     /**
      * @notice Emitted on deposits received from the sync pool.
-     * @param  amount           uint256  Deposit amount (in pxEth).
-     * @param  shouldCompound   bool  Whether funds were deposited into the vault.
+     * @param  guid             bytes32  GUID of the sync message.
+     * @param  syncAmount       uint256  Original sync amount (in pxEth).
+     * @param  depositedAmount  uint256  Deposited amount (in pxEth).
      */
-    event DepositSync(uint256 amount, bool shouldCompound);
+    event FinalizeSync(
+        bytes32 guid,
+        uint256 syncAmount,
+        uint256 depositedAmount
+    );
 
     /**
      * @notice Emitted on withdrawals sent to the sync pool.
@@ -299,14 +304,7 @@ contract LiquidStakingTokenLockboxCompose is
             (address _token, uint256 _amountIn, uint256 _amountOut) = _message
                 .decodeSync();
 
-            uint256 amount = _anticipatedDeposit(
-                _guid,
-                _token,
-                _amountIn,
-                _amountOut
-            );
-
-            $.pendingDeposit += amount;
+            _anticipatedDeposit(_guid, _token, _amountIn, _amountOut);
 
             return;
         }
@@ -381,7 +379,7 @@ contract LiquidStakingTokenLockboxCompose is
         bytes32 receipt = _send(
             _encodeDeposit(amount, assetsPerShare, _receiver, _shouldWrap),
             "",
-            _options,
+            combineOptions(_dstEid, 0, _options),
             msg.value - _amount,
             _refundAddress
         );
@@ -426,7 +424,7 @@ contract LiquidStakingTokenLockboxCompose is
         bytes32 receipt = _send(
             _encodeDeposit(amount, assetsPerShare, _receiver, _shouldWrap),
             "",
-            _options,
+            combineOptions(_dstEid, 0, _options),
             msg.value,
             _refundAddress
         );
@@ -470,7 +468,7 @@ contract LiquidStakingTokenLockboxCompose is
         bytes32 receipt = _send(
             _encodeDeposit(amount, assetsPerShare, _receiver, _shouldWrap),
             "",
-            _options,
+            combineOptions(_dstEid, 0, _options),
             msg.value,
             _refundAddress
         );
@@ -656,12 +654,11 @@ contract LiquidStakingTokenLockboxCompose is
     ) internal override nonReentrant {
         LockboxStorage storage $ = _getLockboxStorage();
 
+        uint256 amount;
         if ($.pendingDeposit > 0) {
             IAutoPxEth autoPxEth = $.autoPxEth;
 
-            uint256 amount = _amount > $.pendingDeposit
-                ? $.pendingDeposit
-                : _amount;
+            amount = _amount > $.pendingDeposit ? $.pendingDeposit : _amount;
 
             $.pendingDeposit -= amount;
 
@@ -673,11 +670,11 @@ contract LiquidStakingTokenLockboxCompose is
                 shares,
                 autoPxEth.convertToAssets(1e18)
             );
-
-            $.syncedIds.push(_syncId);
-
-            emit DepositSync(amount, true);
         }
+
+        emit FinalizeSync(_syncId, _amount, amount);
+
+        $.syncedIds.push(_syncId);
     }
 
     /**
@@ -772,9 +769,7 @@ contract LiquidStakingTokenLockboxCompose is
      * @param _address the address to check if it can pause the contract.
      */
     function _canPause(address _address) internal view returns (bool) {
-        return
-            _getLockboxStorage().canPause[_address] ||
-            _address == owner();
+        return _getLockboxStorage().canPause[_address] || _address == owner();
     }
 
     /**
@@ -1020,14 +1015,14 @@ contract LiquidStakingTokenLockboxCompose is
     function _send(
         bytes memory _msg,
         bytes memory _composeMsg,
-        bytes calldata _options,
+        bytes memory _options,
         uint256 _nativeFee,
         address _refundAddress
     ) internal returns (bytes32 guid) {
         guid = _lzSend(
             L2_EID,
             MsgCodec.encode(_msg, _composeMsg),
-            combineOptions(L2_EID, 0, _options),
+            _options,
             MessagingFee(_nativeFee, 0),
             payable(_refundAddress)
         ).guid;
@@ -1081,5 +1076,21 @@ contract LiquidStakingTokenLockboxCompose is
         }
 
         return syncedIdsBatch;
+    }
+
+    /**
+     * @inheritdoc L1SyncPool
+     */
+    function _anticipatedDeposit(
+        bytes32 guid,
+        address token,
+        uint256 amountIn,
+        uint256 amountOut
+    ) internal override returns (uint256 amount) {
+        LockboxStorage storage $ = _getLockboxStorage();
+
+        amount = super._anticipatedDeposit(guid, token, amountIn, amountOut);
+
+        $.pendingDeposit += amount;
     }
 }

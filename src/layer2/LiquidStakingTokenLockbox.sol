@@ -157,10 +157,15 @@ contract LiquidStakingTokenLockbox is
 
     /**
      * @notice Emitted on deposits received from the sync pool.
-     * @param  amount           uint256  Deposit amount (in pxEth).
-     * @param  shouldCompound   bool  Whether funds were deposited into the vault.
+     * @param  guid             bytes32  GUID of the sync message.
+     * @param  syncAmount       uint256  Original sync amount (in pxEth).
+     * @param  depositedAmount  uint256  Deposited amount (in pxEth).
      */
-    event DepositSync(uint256 amount, bool shouldCompound);
+    event FinalizeSync(
+        bytes32 guid,
+        uint256 syncAmount,
+        uint256 depositedAmount
+    );
 
     /**
      * @notice Emitted on withdrawals sent to the sync pool.
@@ -250,7 +255,7 @@ contract LiquidStakingTokenLockbox is
 
         $.autoPxEth = IAutoPxEth(_autoPxEth);
 
-        getTokenOut().approve(address($.autoPxEth), type(uint256).max);
+        IERC20(getTokenOut()).approve(address($.autoPxEth), type(uint256).max);
     }
 
     /**
@@ -279,14 +284,7 @@ contract LiquidStakingTokenLockbox is
             (address _token, uint256 _amountIn, uint256 _amountOut) = abi
                 .decode(_message[32:], (address, uint256, uint256));
 
-            uint256 amount = _anticipatedDeposit(
-                _guid,
-                _token,
-                _amountIn,
-                _amountOut
-            );
-
-            $.pendingDeposit += amount;
+            _anticipatedDeposit(_guid, _token, _amountIn, _amountOut);
 
             return;
         }
@@ -544,12 +542,11 @@ contract LiquidStakingTokenLockbox is
     ) internal override nonReentrant {
         LockboxStorage storage $ = _getLockboxStorage();
 
+        uint256 amount;
         if ($.pendingDeposit > 0) {
             IAutoPxEth autoPxEth = $.autoPxEth;
 
-            uint256 amount = _amount > $.pendingDeposit
-                ? $.pendingDeposit
-                : _amount;
+            amount = _amount > $.pendingDeposit ? $.pendingDeposit : _amount;
 
             $.pendingDeposit -= amount;
 
@@ -561,11 +558,11 @@ contract LiquidStakingTokenLockbox is
                 shares,
                 autoPxEth.convertToAssets(1e18)
             );
-
-            $.syncedIds.push(_syncId);
-
-            emit DepositSync(amount, true);
         }
+
+        emit FinalizeSync(_syncId, _amount, amount);
+
+        $.syncedIds.push(_syncId);
     }
 
     /**
@@ -638,9 +635,7 @@ contract LiquidStakingTokenLockbox is
      * @param _address the address to check if it can pause the contract.
      */
     function _canPause(address _address) internal view returns (bool) {
-        return
-            _getLockboxStorage().canPause[_address] ||
-            _address == owner();
+        return _getLockboxStorage().canPause[_address] || _address == owner();
     }
 
     /**
@@ -937,5 +932,21 @@ contract LiquidStakingTokenLockbox is
         }
 
         return syncedIdsBatch;
+    }
+
+    /**
+     * @inheritdoc L1SyncPool
+     */
+    function _anticipatedDeposit(
+        bytes32 guid,
+        address token,
+        uint256 amountIn,
+        uint256 amountOut
+    ) internal override returns (uint256 amount) {
+        LockboxStorage storage $ = _getLockboxStorage();
+
+        amount = super._anticipatedDeposit(guid, token, amountIn, amountOut);
+
+        $.pendingDeposit += amount;
     }
 }

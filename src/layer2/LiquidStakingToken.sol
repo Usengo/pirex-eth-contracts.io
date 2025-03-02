@@ -59,12 +59,12 @@ abstract contract LiquidStakingToken is
         uint256 lastAssetsPerShare;
         /**
          * @notice The unsynced pending deposit amount.
-         * @dev This variable holds the pending deposit amount that has not been synced and is not staked in the mainnet vault and will not be reabsed.
+         * @dev This variable holds the pending deposit amount that has not been synced and is not staked in the mainnet vault and will not be rebased.
          */
         uint256 unsyncedPendingDeposit;
         /**
          * @notice The synced pending deposit amount.
-         * @dev This variable holds the pending deposit amount that has been synced is not staked in the mainnet vault and will not be reabsed.
+         * @dev This variable holds the pending deposit amount that has been synced and is not staked in the mainnet vault and will not be rebased.
          */
         uint256 syncedPendingDeposit;
         /**
@@ -473,20 +473,23 @@ abstract contract LiquidStakingToken is
     /**
      * @dev Add msg id to sync queue.
      * @param _msgReceipt bytes32  The unique identifier for the message.
+     * @param _amount     uint256  Sync amount
      */
-    function _addToSyncQueue(MessagingReceipt memory _msgReceipt) internal {
+    function _addToSyncQueue(
+        MessagingReceipt memory _msgReceipt,
+        uint256 _amount
+    ) internal {
         // add to sync queue
         L2TokenStorage storage $ = _getLiquidStakingTokenStorage();
 
         $.lastPendingSyncIndex += 1;
 
         uint256 id = $.lastPendingSyncIndex;
-        uint256 unsynced = $.unsyncedPendingDeposit;
 
         $.syncIdIndex[_msgReceipt.guid] = id;
-        $.syncIndexPendingAmount[id] = unsynced;
-        $.syncedPendingDeposit += unsynced;
-        $.unsyncedPendingDeposit = 0;
+        $.syncIndexPendingAmount[id] = _amount;
+        $.syncedPendingDeposit += _amount;
+        $.unsyncedPendingDeposit -= _amount;
     }
 
     /**
@@ -559,12 +562,14 @@ abstract contract LiquidStakingToken is
      * @param tokenIn Address of the token
      * @param amountIn Amount of tokens to deposit
      * @param minAmountOut Minimum amount of tokens to mint on Layer 2
+     * @param shouldWrap Whether to wrap the tokenIn before depositing
      * @return amountOut Amount of tokens minted on Layer 2
      */
     function deposit(
         address tokenIn,
         uint256 amountIn,
-        uint256 minAmountOut
+        uint256 minAmountOut,
+        bool shouldWrap
     )
         public
         payable
@@ -574,33 +579,7 @@ abstract contract LiquidStakingToken is
         whenNotPaused
         returns (uint256)
     {
-        return super.deposit(tokenIn, amountIn, minAmountOut);
-    }
-
-    /**
-     * @notice Deposit tokens on Layer 2 and wrap them
-     * This will mint tokenOut on Layer 2 using the exchange rate for tokenIn to tokenOut.
-     * The amount deposited and minted will be stored in the token data which can be synced to Layer 1.
-     * The minted tokens will be wrapped and sent to the sender.
-     * @param tokenIn Address of the token
-     * @param amountIn Amount of tokens to deposit
-     * @param minAmountOut Minimum amount of tokens to mint on Layer 2
-     * @return amountOut Amount of tokens minted on Layer 2
-     */
-    function depositAndWrap(
-        address tokenIn,
-        uint256 amountIn,
-        uint256 minAmountOut
-    )
-        public
-        payable
-        virtual
-        override
-        nonReentrant
-        whenNotPaused
-        returns (uint256)
-    {
-        return super.depositAndWrap(tokenIn, amountIn, minAmountOut);
+        return super.deposit(tokenIn, amountIn, minAmountOut, shouldWrap);
     }
 
     /**
@@ -773,17 +752,19 @@ abstract contract LiquidStakingToken is
     }
 
     /**
-     * @return The last pending sync index.
+     * @notice Returns the current sync indexes.
+     * @return lastPendingSyncIndex The last pending sync index.
+     * @return lastCompletedSyncIndex The last completed sync index.
      */
-    function lastPendingSyncIndex() external view returns (uint256) {
-        return _getLiquidStakingTokenStorage().lastPendingSyncIndex;
-    }
-
-    /**
-     * @return The last completed sync index.
-     */
-    function lastCompletedSyncIndex() external view returns (uint256) {
-        return _getLiquidStakingTokenStorage().lastCompletedSyncIndex;
+    function syncIndexes()
+        external
+        view
+        returns (uint256 lastPendingSyncIndex, uint256 lastCompletedSyncIndex)
+    {
+        return (
+            _getLiquidStakingTokenStorage().lastPendingSyncIndex,
+            _getLiquidStakingTokenStorage().lastCompletedSyncIndex
+        );
     }
 
     /**
@@ -936,6 +917,7 @@ abstract contract LiquidStakingToken is
      * @param _l1TokenIn Address of the token on Layer 1
      * @param _amountIn Amount of tokens deposited on Layer 2
      * @param _amountOut Amount of tokens minted on Layer 2
+     * @param _totalAmountIn Total amount of tokens deposited on Layer 2
      * @param _extraOptions Extra options for the messaging protocol
      * @param _fee Messaging fee
      * @return receipt Messaging receipt
@@ -945,6 +927,7 @@ abstract contract LiquidStakingToken is
         address _l1TokenIn,
         uint256 _amountIn,
         uint256 _amountOut,
+        uint256 _totalAmountIn,
         bytes calldata _extraOptions,
         MessagingFee calldata _fee
     )
@@ -969,7 +952,7 @@ abstract contract LiquidStakingToken is
             payable(msg.sender)
         );
 
-        _addToSyncQueue(receipt);
+        _addToSyncQueue(receipt, _amountOut);
 
         bytes memory data = abi.encode(
             endpoint.eid(),
@@ -984,13 +967,18 @@ abstract contract LiquidStakingToken is
 
         L2TokenStorage storage $ = _getLiquidStakingTokenStorage();
 
+        uint256 unsyncedShares = $.unsyncedShares;
+        uint256 syncedShares = _totalAmountIn == _amountIn
+            ? unsyncedShares
+            : unsyncedShares.mulDivDown(_amountIn, _totalAmountIn);
+
         IRateLimiter(getRateLimiter()).updateRateLimit(
             address(this),
             Constants.ETH_ADDRESS,
-            $.unsyncedShares,
+            syncedShares,
             0
         );
-        $.unsyncedShares = 0;
+        $.unsyncedShares -= syncedShares;
 
         return receipt;
     }

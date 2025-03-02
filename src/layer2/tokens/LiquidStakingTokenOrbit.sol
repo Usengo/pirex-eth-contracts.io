@@ -5,7 +5,7 @@ import {MessagingFee, MessagingReceipt} from "src/vendor/layerzero-upgradeable/o
 import {Constants} from "../libraries/Constants.sol";
 import {Errors} from "../libraries/Errors.sol";
 import {IRateLimiter} from "src/vendor/layerzero/syncpools/interfaces/IRateLimiter.sol";
-import {LiquidStakingToken} from "../LiquidStakingToken.sol";
+import {LiquidStakingToken} from "src/layer2/old/ink/LiquidStakingToken.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IL1Receiver} from "src/vendor/layerzero/syncpools/interfaces/IL1Receiver.sol";

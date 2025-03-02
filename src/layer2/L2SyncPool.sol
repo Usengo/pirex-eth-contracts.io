@@ -5,7 +5,6 @@ import {SafeERC20, IERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeE
 import {MessagingFee, MessagingReceipt} from "src/vendor/layerzero/protocol/interfaces/ILayerZeroEndpointV2.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {IL2ExchangeRateProvider} from "src/vendor/layerzero/syncpools/interfaces/IL2ExchangeRateProvider.sol";
-import {IL2SyncPool} from "src/vendor/layerzero/syncpools/interfaces/IL2SyncPool.sol";
 import {IRateLimiter} from "src/vendor/layerzero/syncpools/interfaces/IRateLimiter.sol";
 import {IBridgeQuoter} from "./interfaces/IBridgeQuoter.sol";
 import {Constants} from "./libraries/Constants.sol";
@@ -18,7 +17,7 @@ import {Errors} from "./libraries/Errors.sol";
  * The L2 sync pool takes care of deposits on the L2 and syncing to the L1 using the L1 sync pool.
  * Once enough tokens have been deposited, anyone can trigger a sync to Layer 1.
  */
-abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
+abstract contract L2SyncPool is OwnableUpgradeable {
     struct L2SyncPoolStorage {
         /**
          * @notice The address of the exchange rate provider contract.
@@ -174,36 +173,18 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
      * @param tokenIn Address of the token
      * @param amountIn Amount of tokens to deposit
      * @param minAmountOut Minimum amount of tokens to mint on Layer 2
+     * @param shouldWrap True if the token should be wrapped
      * @return amountOut Amount of tokens minted on Layer 2
      */
     function deposit(
         address tokenIn,
         uint256 amountIn,
-        uint256 minAmountOut
-    ) public payable virtual override returns (uint256 amountOut) {
-        amountOut = _deposit(tokenIn, amountIn, minAmountOut);
-
-        _sendTokenOut(msg.sender, amountOut, false);
-    }
-
-    /**
-     * @notice Deposit tokens on Layer 2 and wrap them
-     * This will mint tokenOut on Layer 2 using the exchange rate for tokenIn to tokenOut.
-     * The amount deposited and minted will be stored in the token data which can be synced to Layer 1.
-     * The minted tokens will be wrapped and sent to the sender.
-     * @param tokenIn Address of the token
-     * @param amountIn Amount of tokens to deposit
-     * @param minAmountOut Minimum amount of tokens to mint on Layer 2
-     * @return amountOut Amount of tokens minted on Layer 2
-     */
-    function depositAndWrap(
-        address tokenIn,
-        uint256 amountIn,
-        uint256 minAmountOut
+        uint256 minAmountOut,
+        bool shouldWrap
     ) public payable virtual returns (uint256 amountOut) {
         amountOut = _deposit(tokenIn, amountIn, minAmountOut);
 
-        _sendTokenOut(msg.sender, amountOut, true);
+        _sendTokenOut(msg.sender, amountOut, shouldWrap);
     }
 
     /**
@@ -238,6 +219,10 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
                 tokenIn,
                 amountIn
             );
+
+            // as only WETH deposits are allowed, the amount received should be greater than the amount sent
+            // otherwise, therer might be some temporary pool imbalance
+            if (amountReceived > amountIn) revert Errors.InvalidRate(); 
         }
 
         amountOut = $.l2ExchangeRateProvider.getPostFeeAmount(
@@ -287,7 +272,6 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         public
         payable
         virtual
-        override
         onlySyncKeeper
         returns (uint256 unsyncedAmountIn, uint256 unsyncedAmountOut)
     {
@@ -314,11 +298,72 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
             l1TokenIn,
             unsyncedAmountIn,
             unsyncedAmountOut,
+            unsyncedAmountIn,
             extraOptions,
             fee
         );
 
         return (unsyncedAmountIn, unsyncedAmountOut);
+    }
+
+    /**
+     * @dev Sync tokens to Layer 1
+     * This will send a message to the destination endpoint with the token data to
+     * sync the tokens minted on Layer 2 to Layer 1.
+     * Will revert if:
+     * - The token is unauthorized (that is, the l1Address is address(0))
+     * - The amount to sync is zero or less than the minSyncAmount
+     * @dev It is very important to listen for the Sync event to know when and how much tokens were synced
+     * especially if an action is required on another chain (for example, executing the message). If an action
+     * was required but was not executed, the tokens won't be sent to the L1.
+     * @param tokenIn Address of the token
+     * @param amount Amount of tokens to sync
+     * @param extraOptions Extra options for the messaging protocol
+     * @param fee Fast sync messaging fee, does not consider token bridge fees
+     * @return syncedAmountIn Amount of synced tokens deposited on Layer 2
+     * @return syncedAmountOut Amount of synced tokens minted on Layer 2
+     */
+    function sync(
+        address tokenIn,
+        uint256 amount,
+        bytes calldata extraOptions,
+        MessagingFee calldata fee
+    ) public payable virtual onlySyncKeeper returns (uint256, uint256) {
+        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
+        Token storage token = $.tokens[tokenIn];
+
+        if (token.l1Address == address(0)) revert Errors.UnauthorizedToken();
+
+        uint256 unsyncedAmountIn = token.unsyncedAmountIn;
+
+        if (
+            unsyncedAmountIn == 0 ||
+            unsyncedAmountIn < token.minSyncAmount ||
+            amount > unsyncedAmountIn
+        ) {
+            revert Errors.InsufficientAmountToSync();
+        }
+
+        // Reduce unsyncedAmountOut proportionally to unsyncedAmountIn
+        uint256 amountOut = (token.unsyncedAmountOut * amount) /
+            unsyncedAmountIn;
+
+        token.unsyncedAmountIn -= amount;
+        token.unsyncedAmountOut -= amountOut;
+
+        emit Sync(tokenIn, amount, amountOut);
+
+        _sync(
+            tokenIn,
+            token.l1Address,
+            amount,
+            amountOut,
+            unsyncedAmountIn,
+            extraOptions,
+            fee
+        );
+
+        return (amount, amountOut);
     }
 
     /**
@@ -348,7 +393,12 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         address tokenIn,
         uint256 minSyncAmount
     ) public virtual onlyOwner {
-        _setMinSyncAmount(tokenIn, minSyncAmount);
+        if (minSyncAmount == 0) revert Errors.ZeroAmount();
+
+        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
+        $.tokens[tokenIn].minSyncAmount = minSyncAmount;
+
+        emit MinSyncAmountSet(tokenIn, minSyncAmount);
     }
 
     /**
@@ -360,7 +410,10 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         address tokenIn,
         uint256 maxSyncAmount
     ) public virtual onlyOwner {
-        _setMaxSyncAmount(tokenIn, maxSyncAmount);
+        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
+        $.tokens[tokenIn].maxSyncAmount = maxSyncAmount;
+
+        emit MaxSyncAmountSet(tokenIn, maxSyncAmount);
     }
 
     /**
@@ -372,7 +425,12 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         address l2TokenIn,
         address l1TokenIn
     ) public virtual onlyOwner {
-        _setL1TokenIn(l2TokenIn, l1TokenIn);
+        if (l1TokenIn == address(0)) revert Errors.ZeroAddress();
+
+        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
+        $.tokens[l2TokenIn].l1Address = l1TokenIn;
+
+        emit L1TokenInSet(l2TokenIn, l1TokenIn);
     }
 
     /**
@@ -384,7 +442,9 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         address syncKeeper,
         bool status
     ) public virtual onlyOwner {
-        _setSyncKeeper(syncKeeper, status);
+        _getL2SyncPoolStorage().syncKeeper[syncKeeper] = status;
+
+        emit SyncKeeperSet(syncKeeper, status);
     }
 
     /**
@@ -403,17 +463,6 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         _getL2SyncPoolStorage().bridgeQuoter = IBridgeQuoter(bridgeQuoter);
 
         emit BridgeQuoterSet(bridgeQuoter);
-    }
-
-    /**
-     * @dev Internal function to set the sync keeper
-     * @param syncKeeper Address of the sync keeper
-     * @param status True to set as a sync keeper
-     */
-    function _setSyncKeeper(address syncKeeper, bool status) internal virtual {
-        _getL2SyncPoolStorage().syncKeeper[syncKeeper] = status;
-
-        emit SyncKeeperSet(syncKeeper, status);
     }
 
     /**
@@ -447,55 +496,6 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
     }
 
     /**
-     * @dev Internal function to set the minimum amount of tokens required to sync
-     * @param tokenIn Address of the token
-     * @param minSyncAmount Minimum amount of tokens required to sync
-     */
-    function _setMinSyncAmount(
-        address tokenIn,
-        uint256 minSyncAmount
-    ) internal virtual {
-        if (minSyncAmount == 0) revert Errors.ZeroAmount();
-
-        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
-        $.tokens[tokenIn].minSyncAmount = minSyncAmount;
-
-        emit MinSyncAmountSet(tokenIn, minSyncAmount);
-    }
-
-    /**
-     * @dev Internal function to set the maximum amount of tokens to sync
-     * @param tokenIn Address of the token
-     * @param maxSyncAmount Maximum amount of tokens to sync
-     */
-    function _setMaxSyncAmount(
-        address tokenIn,
-        uint256 maxSyncAmount
-    ) internal virtual {
-        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
-        $.tokens[tokenIn].maxSyncAmount = maxSyncAmount;
-
-        emit MaxSyncAmountSet(tokenIn, maxSyncAmount);
-    }
-
-    /**
-     * @dev Internal function to set the Layer 1 address of the token
-     * @param l2TokenIn Address of the token on Layer 2
-     * @param l1TokenIn Address of the token on Layer 1
-     */
-    function _setL1TokenIn(
-        address l2TokenIn,
-        address l1TokenIn
-    ) internal virtual {
-        if (l1TokenIn == address(0)) revert Errors.ZeroAddress();
-
-        L2SyncPoolStorage storage $ = _getL2SyncPoolStorage();
-        $.tokens[l2TokenIn].l1Address = l1TokenIn;
-
-        emit L1TokenInSet(l2TokenIn, l1TokenIn);
-    }
-
-    /**
      * @dev Internal function to receive tokens on Layer 2
      * @param tokenIn Address of the token
      * @param amountIn Amount of tokens to receive
@@ -525,6 +525,7 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
      * @param l1TokenIn Address of the token on Layer 1
      * @param amountIn Amount of tokens deposited on Layer 2
      * @param amountOut Amount of tokens minted on Layer 2
+     * @param totalAmountIn Total amount of tokens deposited on Layer 2
      * @param extraOptions Extra options for the messaging protocol
      * @param fee Messaging fee
      * @return receipt Messaging receipt
@@ -534,6 +535,7 @@ abstract contract L2SyncPool is IL2SyncPool, OwnableUpgradeable {
         address l1TokenIn,
         uint256 amountIn,
         uint256 amountOut,
+        uint256 totalAmountIn,
         bytes calldata extraOptions,
         MessagingFee calldata fee
     ) internal virtual returns (MessagingReceipt memory);

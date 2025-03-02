@@ -13,7 +13,7 @@ import {Errors} from "./libraries/Errors.sol";
  * @dev Base contract for Layer 1 sync pools
  * This contract is intended to be inherited by a lockbox contract
  * that will handle the sync of balances from Layer 2 to Layer 1
- * anticipating the deposit of tokens during the fast sync and 
+ * anticipating the deposit of tokens during the fast sync and
  * finalizing sync by depositing ETH to Pirex ETH during the slow sync
  */
 abstract contract L1SyncPool is OwnableUpgradeable {
@@ -84,6 +84,13 @@ abstract contract L1SyncPool is OwnableUpgradeable {
      * @param  amount    uint256  Amount.
      */
     event Withdraw(address receiver, uint256 amount);
+
+    /**
+     * @notice Emitted on deposits received from the sync pool.
+     * @param  guid             bytes32  GUID of the sync message.
+     * @param  amount           uint256  Deposit amount (in pxEth).
+     */
+    event AnticipateSync(bytes32 guid, uint256 amount);
 
     /**
      * @dev Initialize the contract
@@ -251,6 +258,8 @@ abstract contract L1SyncPool is OwnableUpgradeable {
         IDineroERC20 pxETH = IDineroERC20(address(getTokenOut()));
 
         pxETH.mint(address(this), amountOut);
+
+        emit AnticipateSync(guid, amountOut);
 
         return amountOut;
     }

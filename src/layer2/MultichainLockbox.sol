@@ -253,10 +253,10 @@ contract MultichainLockbox is LiquidStakingTokenLockboxCompose {
         bool _ethDeposit,
         bytes calldata _options
     ) internal returns (bytes32 receipt) {
-        address oftLockbox = _getMultichainLockboxStorage().oftLockbox;
-
         if (_dstEid != L2_EID) {
             if (_shouldWrap) revert Errors.MultichainDepositsCannotBeWrapped();
+            address oftLockbox = _getMultichainLockboxStorage().oftLockbox;
+            if (oftLockbox == address(0)) revert Errors.OFTLockboxNotSet();
 
             receipt = _send(
                 _encodeDeposit(
@@ -273,7 +273,7 @@ contract MultichainLockbox is LiquidStakingTokenLockboxCompose {
                     _depositAmount,
                     _receivedAmount
                 ),
-                _options,
+                combineOptions(_dstEid, 1, _options),
                 _ethDeposit ? msg.value - _depositAmount : msg.value,
                 _refundAddress
             );
@@ -286,7 +286,7 @@ contract MultichainLockbox is LiquidStakingTokenLockboxCompose {
                     _shouldWrap
                 ),
                 "",
-                _options,
+                combineOptions(_dstEid, 0, _options),
                 _ethDeposit ? msg.value - _depositAmount : msg.value,
                 _refundAddress
             );
@@ -295,11 +295,13 @@ contract MultichainLockbox is LiquidStakingTokenLockboxCompose {
 
     /**
      * @notice Quote gas cost for multichain deposit messages
+     * @param  _dstEid    uint32   The destination endpoint ID for L2.
      * @param  _receiver  address  The recipient of the deposit in L2.
      * @param  _amount    uint256  Deposit amount.
      * @param  _options   bytes    Additional options for the message.
      */
     function quoteMultichainDeposit(
+        uint32 _dstEid,
         address _receiver,
         uint256 _amount,
         bytes calldata _options
@@ -324,7 +326,7 @@ contract MultichainLockbox is LiquidStakingTokenLockboxCompose {
                         uint256(1e18)
                     )
                 ),
-                combineOptions(L2_EID, 0, _options),
+                combineOptions(_dstEid, 1, _options),
                 false
             );
     }
