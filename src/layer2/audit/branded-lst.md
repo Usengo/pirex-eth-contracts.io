@@ -20,6 +20,8 @@
 
 - **PirexETH Deposit Fee Increase**: Increase in the `PirexETH` deposit fee, while there are `ETH` pending deposits in the native bridge, could lead to unbacked `pxETH` tokens. The tokens can be minted if the deposit fee (on PirexEth) is increased between the delivery of fast and slow sync messages. This would happen because the amount of `pxETH` minted after the fast message is received would be higher than the amount of `pxETH` burned when the slow message is received. While `PirexETH` team does not plan to increase the deposit fee, the protocol team should monitor the deposit fee and ensure that it is not increased while there are pending deposits in the native bridge.
 
+- **Slippage Protection on Non Native Deposits**: Users must carefully set the `minAmountOut` parameter when depositing WETH on L2. Since Stargate pools can be manipulated, the actual `amountOut` could be significantly lower than `amountIn` without proper slippage protection.
+
 > Note: We have acknowledged all findings in referenced [Audits](branded-lst.md#L58
 ) and have either fixed them or have mitigated them. These functions are required for the protocol to work as intended.
 
@@ -110,12 +112,12 @@ This is the complete list of what's in scope for this contest:
 | src/layer2/DineroERC20RebaseUpgradeable.sol        | 131   | Interest-bearing ERC20-like token for LiquidStakingToken assets. DineroERC20Rebase balances are dynamic and represent the holder's share in the total amount of pxETH assets controlled by the brandedLST.                                                        | 🖥            | openzeppelin-contracts-upgradeable, solmate      |
 | src/layer2/L1SyncPool.sol                          | 113   | Base contract for Layer 1 sync pools, Inherited by a lockbox contract that will handle the sync of balances from Layer 2 to Layer 1 anticipating the deposit of tokens during the fast sync and finalizing sync by depositing ETH to Pirex ETH during the slow sync | 🖥💰📤          | openzeppelin                                     |
 | src/layer2/L2ExchangeRateProvider.sol              | 44    | Layer 2 contract for exchange rate (assetsPerShare) and fee calculation                                                                                                                                                                                             |              | openzeppelin                                     |
-| src/layer2/L2SyncPool.sol                          | 207   | Base contract for Layer 2 sync pools, allows users to deposit tokens on Layer 2, and then sync them to Layer 1. Once enough tokens have been deposited, anyone can trigger a sync to Layer 1.                                                                       | 🖥💰           | openzeppelin                                     |
+| src/layer2/L2SyncPool.sol                          | 220   | Base contract for Layer 2 sync pools, allows users to deposit tokens on Layer 2, and then sync them to Layer 1. Once enough tokens have been deposited, anyone can trigger a sync to Layer 1.                                                                       | 🖥💰           | openzeppelin                                     |
 | src/layer2/LiquidStakingTokenCompose.sol           | 46    | An DineroERC20Rebase OApp contract for handling LST operations between Layer 2 and mainnet. It can send compose calls to allow composability with other Layer 2s.                                                                                                   |              |                                                  |
-| src/layer2/LiquidStakingTokenLockbox.sol           | 429   | An OApp contract for handling LST operations between mainnet and Layer 2. It holds pxETH and apxETH shares to enable withdraw of branded LST.                                                                                                                       | 🖥💰           | openzeppelin-contracts-upgradeable, openzeppelin |
+| src/layer2/LiquidStakingTokenLockbox.sol           | 433   | An OApp contract for handling LST operations between mainnet and Layer 2. It holds pxETH and apxETH shares to enable withdraw of branded LST.                                                                                                                       | 🖥💰           | openzeppelin-contracts-upgradeable, openzeppelin |
 | src/layer2/LiquidStakingTokenLockboxCompose.sol    | 494   | An OApp contract for handling LST operations between mainnet and Layer 2. It holds pxETH and apxETH shares to enable withdraw of branded LST. Enables sending compose calls.                                                                                        | 🖥💰           | openzeppelin-contracts-upgradeable, openzeppelin |
-| src/layer2/MultichainLockbox.sol                   | 184   | An OApp contract for handling LST operations between mainnet and Layer 2. This contract is responsible for handling deposits of LiquidStakingTokens between mainnet and Layer 2s.                                                                                   | 🖥💰           |                                                  |
-| src/layer2/oft/OFTLockbox.sol                      | 96    | The OFTLockbox contract is responsible to hold wLST tokens and mint wLST OFTs on the destination chain.                                                                                                                                                             | 🖥💰           | openzeppelin                                     |
+| src/layer2/MultichainLockbox.sol                   | 185   | An OApp contract for handling LST operations between mainnet and Layer 2. This contract is responsible for handling deposits of LiquidStakingTokens between mainnet and Layer 2s.                                                                                   | 🖥💰           |                                                  |
+| src/layer2/oft/OFTLockbox.sol                      | 101    | The OFTLockbox contract is responsible to hold wLST tokens and mint wLST OFTs on the destination chain.                                                                                                                                                             | 🖥💰           | openzeppelin                                     |
 | src/layer2/oft/OFTMinter.sol                       | 76    | A contract for minting OFT tokens on the destination chain.                                                                                                                                                                                                         | 💰            | openzeppelin                                     |
 | src/layer2/RateLimiter.sol                         | 31    | A contract for rate limiting the amount of tokens that can be withdrawn to Layer 1                                                                                                                                                                                  |              | openzeppelin                                     |
 | src/layer2/receivers/L1ArbReceiverETH.sol          | 36    | This contract receives messages from the Arbitrum based Layer 2 messenger and forwards them to the Layer 1 sync pool                                                                                                                                                | 💰            |                                                  |
@@ -184,6 +186,32 @@ This is a list of mainnet contract deployments:
 | src/layer2/utils/stargate/StargateAdapter.sol         | [0x7D7A470b57C7098DB6F95ab3963cE0A85f64b7c7](https://flarescan.com/address/0x7D7A470b57C7098DB6F95ab3963cE0A85f64b7c7) | Flare Mainnet    |
 | src/layer2/utils/stargate/StargateBridgeQuoter.sol    | [0x11476323D8DFCBAFac942588E2f38823d2Dd308e](https://flarescan.com/address/0x11476323D8DFCBAFac942588E2f38823d2Dd308e) | Flare Mainnet    |
 
+
+**Berachain Staked Ether (beraETH)**
+| Contract                                              | Deployment                                                                                                             | Network          |
+|-------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|------------------|
+| src/layer2/LiquidStakingTokenLockbox.sol          | [0x01D265185591d30796c11A6065DD09829F230b3e](https://etherscan.io/address/0x01D265185591d30796c11A6065DD09829F230b3e)  | Ethereum Mainnet |
+| src/layer2/receivers/L1StargateReceiverETH.sol        | [0x0128Cf30F7d53b190b3CAEc2193eC5B862E83183](https://etherscan.io/address/0x0128Cf30F7d53b190b3CAEc2193eC5B862E83183)  | Ethereum Mainnet |
+| src/layer2/tokens/old/LiquidStakingTokenNonNative.sol | [0x3B0145f3CFA64BC66F5742F512f871665309075d](https://beratrail.io/address/0x3B0145f3CFA64BC66F5742F512f871665309075d) | Berachain Mainnet    |
+| src/layer2/WrappedLiquidStakedToken.sol               | [0x6fc6545d5cDE268D5C7f1e476D444F39c995120d](https://beratrail.io/address/0x6fc6545d5cDE268D5C7f1e476D444F39c995120d) | Berachain Mainnet    |
+| src/layer2/L2ExchangeRateProvider.sol                 | [0xADC20fb7Bc72243675C7cE72cCe8A1B20e2B0E82](https://beratrail.io/address/0xADC20fb7Bc72243675C7cE72cCe8A1B20e2B0E82) | Berachain Mainnet    |
+| src/layer2/RateLimiter.sol                            | [0xaAA55490721b72A3112323FC274e9798796CcE85](https://beratrail.io/address/0xaAA55490721b72A3112323FC274e9798796CcE85) | Berachain Mainnet    |
+| src/layer2/utils/Oracle.sol                           | [0xc8479412404258054bea08ea2E3855C7Ba3b9434](https://beratrail.io/address/0xc8479412404258054bea08ea2E3855C7Ba3b9434) | Berachain Mainnet    |
+| src/layer2/utils/stargate/StargateAdapter.sol         | [0x0fEC62566754E85BafB0dA61f678daD6cb08C292](https://beratrail.io/address/0x0fEC62566754E85BafB0dA61f678daD6cb08C292) | Berachain Mainnet    |
+| src/layer2/utils/stargate/StargateBridgeQuoter.sol    | [0xcab283e4bb527Aa9b157Bae7180FeF19E2aaa71a](https://beratrail.io/address/0xcab283e4bb527Aa9b157Bae7180FeF19E2aaa71a) | Berachain Mainnet    |
+
+
+**Orbit Staked Ether (orbETH)**
+| Contract                                              | Deployment                                                                                                             | Network          |
+|-------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|------------------|
+| src/layer2/MultichainLockbox.sol          | [0xD20021a84F77f184D626F2F01d50CCB2010Eacb5](https://etherscan.io/address/0xD20021a84F77f184D626F2F01d50CCB2010Eacb5)  | Ethereum Mainnet |
+| src/layer2/receivers/L1ArbReceiverETH.sol        | [0xaC0D350A18EAFB142c79338a7b723eF8761D8213](https://etherscan.io/address/0xaC0D350A18EAFB142c79338a7b723eF8761D8213)  | Ethereum Mainnet |
+| src/layer2/tokens/OrbitLST.sol | [0x8a6e8E584b415352f7aAef2304945E1772f80378](https://arbiscan.io/address0x61Ef2d1d8637Dc24e19c2C9dA8f58f6F06C3D31E) | Arbitrum Mainnet    |
+| src/layer2/WrappedLiquidStakedToken.sol               | [0xcF6C2bb97a8978321C9e207afE8A2037fa9be45C](https://arbiscan.io/address/0x26A1faB310bd080542DC864647d05985360B16A5) | Arbitrum Mainnet    |
+| src/layer2/L2ExchangeRateProvider.sol                 | [0x273a1d5b0525616d239323E67258c29Afd18fedD](https://arbiscan.io/address/address/0xADC20fb7Bc72243675C7cE72cCe8A1B20e2B0E82) | Arbitrum Mainnet    |
+| src/layer2/RateLimiter.sol                            | [0xd48b97150bB58Ca01235fC6bE8E1D4Aac29F15c3](https://arbiscan.io/address/address/0xaAA55490721b72A3112323FC274e9798796CcE85) | Arbitrum Mainnet    |
+| src/layer2/utils/Oracle.sol                           | [0x26A1faB310bd080542DC864647d05985360B16A5](https://arbiscan.io/address/address/0xc8479412404258054bea08ea2E3855C7Ba3b9434) | Arbitrum Mainnet    |
+
 ## Out of scope
 
 Contracts:
@@ -246,4 +274,4 @@ Vendor Libraries:
 
 ## Miscellaneous
 
-Employees of Dinero Protocol, and employees' family members are ineligible for bounties. 
+Employees of Dinero Protocol, and employees' family members are ineligible for bounties.
