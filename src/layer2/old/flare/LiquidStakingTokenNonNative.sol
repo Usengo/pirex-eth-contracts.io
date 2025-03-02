@@ -2,8 +2,8 @@
 pragma solidity 0.8.25;
 
 import {MessagingFee, MessagingReceipt} from "src/vendor/layerzero-upgradeable/oapp/OAppSenderUpgradeable.sol";
-import {Constants} from "../libraries/Constants.sol";
-import {Errors} from "../libraries/Errors.sol";
+import {Constants} from "../../libraries/Constants.sol";
+import {Errors} from "../../libraries/Errors.sol";
 import {IBridgeAdapter} from "src/layer2/interfaces/IBridgeAdapter.sol";
 import {IRateLimiter} from "src/vendor/layerzero/syncpools/interfaces/IRateLimiter.sol";
 import {LiquidStakingToken} from "./LiquidStakingToken.sol";

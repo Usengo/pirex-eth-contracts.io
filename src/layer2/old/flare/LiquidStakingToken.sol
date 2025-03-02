@@ -2,16 +2,16 @@
 pragma solidity 0.8.25;
 
 import {DineroERC20RebaseUpgradeable} from "src/layer2/DineroERC20RebaseUpgradeable.sol";
-import {ReentrancyGuardUpgradeable} from "openzeppelin-contracts-upgradeable/contracts/utils/ReentrancyGuardUpgradeable.sol";
-import {PausableUpgradeable} from "openzeppelin-contracts-upgradeable/contracts/utils/PausableUpgradeable.sol";
+import {ReentrancyGuardUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/ReentrancyGuardUpgradeable.sol";
+import {PausableUpgradeable} from "lib/openzeppelin-contracts-upgradeable/contracts/utils/PausableUpgradeable.sol";
 import {OAppUpgradeable} from "src/vendor/layerzero-upgradeable/oapp/OAppUpgradeable.sol";
 import {MessagingFee, MessagingReceipt} from "src/vendor/layerzero-upgradeable/oapp/OAppSenderUpgradeable.sol";
 import {OAppOptionsType3Upgradeable} from "src/vendor/layerzero-upgradeable/oapp/libs/OAppOptionsType3Upgradeable.sol";
 import {Origin} from "src/vendor/layerzero-upgradeable/oapp/interfaces/IOAppReceiver.sol";
-import {FixedPointMathLib} from "solmate/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "lib/solmate/src/utils/FixedPointMathLib.sol";
 import {Constants} from "src/layer2/libraries/Constants.sol";
 import {Errors} from "src/layer2/libraries/Errors.sol";
-import {L2SyncPool} from "src/layer2/old/L2SyncPool.sol";
+import {L2SyncPool} from "src/layer2/old/flare/L2SyncPool.sol";
 import {BaseMessengerUpgradeable} from "src/vendor/layerzero/syncpools/utils/BaseMessengerUpgradeable.sol";
 import {BaseReceiverUpgradeable} from "src/vendor/layerzero/syncpools/utils/BaseReceiverUpgradeable.sol";
 import {ICrossDomainMessenger} from "src/vendor/layerzero/syncpools/interfaces/ICrossDomainMessenger.sol";
