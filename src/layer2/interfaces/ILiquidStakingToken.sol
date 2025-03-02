@@ -92,6 +92,27 @@ interface ILiquidStakingToken {
     ) external payable returns (uint256 amountOut);
 
     /**
+     * @dev Deposit tokens on Layer 2
+     * This will mint tokenOut on Layer 2 using the exchange rate for tokenIn to tokenOut.
+     * The amount deposited and minted will be stored in the token data which can be synced to Layer 1.
+     * Will revert if:
+     * - The amountIn is zero
+     * - The token is unauthorized (that is, the l1Address is address(0))
+     * - The amountOut is less than the minAmountOut
+     * @param tokenIn Address of the token
+     * @param amountIn Amount of tokens to deposit
+     * @param minAmountOut Minimum amount of tokens to mint on Layer 2
+     * @param shouldWrap If true, the minted tokens will be wrapped and sent to the sender
+     * @return amountOut Amount of tokens minted on Layer 2
+     */
+    function deposit(
+        address tokenIn,
+        uint256 amountIn,
+        uint256 minAmountOut,
+        bool shouldWrap
+    ) external payable returns (uint256 amountOut);
+
+    /**
      * @notice Deposit tokens on Layer 2 and wrap them
      * This will mint tokenOut on Layer 2 using the exchange rate for tokenIn to tokenOut.
      * The amount deposited and minted will be stored in the token data which can be synced to Layer 1.
