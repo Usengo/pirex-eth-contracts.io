@@ -96,3 +96,4 @@ Please note that the diagrams do not cover some details to keep the diagram easy
 **[RewardRecipient.sol](./docs/src/src/RewardRecipient.sol/contract.RewardRecipient.md)**
 - This contract is responsible for harvesting validators rewards, dissolving and slashing validators and setting protocol’s contracts addresses (`OracleAdapter`, `PirexEth`)
 - The governance and keeper roles are responsible for managing various operations related to validators and their rewards
+# pirex-eth-contracts.io
